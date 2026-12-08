@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="anthropic" data-font="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内存不足 - KoboldCpp 文档</title>
+<meta name="description" content="KoboldCpp 官方 wiki《内存不足》的中文译本。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23FAF9F5'/%3E%3Crect x='2.75' y='1.75' width='10.5' height='12.5' fill='none' stroke='%23D97757' stroke-width='1.5'/%3E%3Cpath d='M5.25 5.25h5.5M5.25 8h5.5M5.25 10.75h3' stroke='%23D97757' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/settings.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html">非茗的翻译文档库</a>
+  <span class="topbar-spacer"></span>
+  <button class="btn toc-btn" type="button" aria-expanded="false" aria-controls="pt-sidebar">目录</button>
+  <span id="settings-slot"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="pt-sidebar"></aside>
+
+  <main class="article">
+<h1>内存不足</h1>
+<p>模型需要内存来存放权重（大致等于文件大小）、上下文（KV 缓存，会随 <strong>Context Size:</strong> 增长）以及工作缓冲区。当这些超过你的显卡或 PC 所拥有的容量时，加载就会失败。</p>
+<p>参见<a href="models-memory.html">模型需要多少内存与显存</a>。</p>
+<h2 id="cudamalloc-failed-out-of-memory-nvidia">“cudaMalloc failed: out of memory”（NVIDIA）</h2>
+<pre><code>ggml_backend_cuda_buffer_type_alloc_buffer: allocating … MiB on device 0: cudaMalloc failed: out of memory</code></pre>
+<p>随后是下列之一：</p>
+<pre><code>unable to allocate CUDA0 buffer
+failed to allocate buffer for kv cache
+failed to allocate compute pp buffers</code></pre>
+<p>显卡上的层、上下文和缓冲区加在一起，需要的显存超过了可用量。请按顺序尝试以下措施，每次之后重新启动：</p>
+<ol class="sl-steps">
+  <li><p>把 <strong>GPU Layers:</strong> 保持为 <code>-1</code>（<code>--gpulayers -1</code>）。KoboldCpp 随后会把尽可能多的层放进显存。如果你自己设置了数字，请降低它。</p></li>
+  <li><p>降低 <strong>Context Size:</strong>（<code>--contextsize</code>）。默认值为 16384。参见<a href="settings-context-size.html">上下文大小</a>。</p></li>
+  <li><p>关闭其他使用显卡的程序。KoboldCpp 会就此发出警告：</p><pre><code>Note: KoboldCpp has detected that a significant amount of GPU VRAM (… MB) is currently used by another application.</code></pre></li>
+  <li><p>量化上下文：把 <strong>Context</strong> 标签页上的 <strong>Quantize KV Cache:</strong> 设为 <code>q8_0</code>，或为节省更多而设为 <code>q4_0</code>（<code>--quantkv q8_0</code>）。保持 <strong>Use FlashAttention</strong> 开启；没有它，只有部分缓存会被量化，甚至可能占用更多显存。</p></li>
+  <li><p>使用该模型更小的量化，或使用更小的模型。参见<a href="models-gguf-and-quantization.html">选择量化</a>。</p></li>
+  <li><p>降低 <strong>Hardware</strong> 标签页上的 <strong>Batch Size:</strong>（<code>--batchsize</code>，默认 512）。</p></li>
+  <li><p>作为最后的手段，<code>--lowvram</code> 会把上下文保留在系统内存中。它速度很慢，不推荐使用。</p></li>
+</ol>
+<p>更多选项：<a href="hardware-gpu-layers.html">GPU 层数</a>和<a href="hardware-saving-vram.html">节省显存</a>。</p>
+<h2 id="erroroutofdevicememory-vulkan">“ErrorOutOfDeviceMemory”（Vulkan）</h2>
+<pre><code>ggml_vulkan: Device memory allocation of size … failed.
+vk::Device::allocateMemory: ErrorOutOfDeviceMemory
+alloc_tensor_range: failed to allocate Vulkan0 buffer of size …</code></pre>
+<p>Vulkan 后端耗尽了显存。解决办法与 <a href="#cudamalloc-failed-out-of-memory-nvidia">NVIDIA</a> 的情况相同：减少显卡上的层数、降低上下文大小、关闭其他程序。</p>
+<p>有些 Vulkan 设备即使还有更多可用显存，也无法一次性分配超过约 2 GB 的空间。对于图像生成，以下选项有帮助：<code>--sdvaeauto</code>、<code>--sdquant</code> 和 <code>--sdconvdirect vaeonly</code>。</p>
+<p>参见<a href="features-image-generation.html">图像生成</a>。</p>
+<h2 id="koboldcpp-is-killed-while-loading">KoboldCpp 在加载时被终止</h2>
+<p>控制台显示 <code>Terminated</code>，或 KoboldCpp 在系统内存（RAM）几乎用满时没有报错就结束了。模型无法装入内存。</p>
+<ol class="sl-steps">
+  <li>使用更小的量化或更小的模型。</li>
+  <li>关闭其他程序。</li>
+  <li>开启 <strong>Use MMAP</strong>（<code>--usemmap</code>）。系统随后会按需从磁盘读取模型文件，而不是先全部加载到内存中。</li>
+  <li>降低 <strong>Context Size:</strong>。</li>
+</ol>
+<h2 id="advanced-not-enough-space-in-the-scratch-memory">进阶：“not enough space in the scratch memory”</h2>
+<p>类似 <code>not enough space in the context&#39;s memory pool</code> 或 <code>scratch memory</code> 的消息来自旧的 GGML 模型和非常旧的版本。当前版本会显示上面的 CUDA 或 Vulkan 错误。请更新 KoboldCpp 并使用 GGUF 模型。</p>
+<h2 id="related">相关</h2>
+<ul>
+  <li><a href="settings-context-size.html">上下文大小</a></li>
+  <li><a href="troubleshooting-gpu-and-speed.html">GPU 未被使用或生成缓慢</a></li>
+  <li><a href="models-memory.html">你的第一个模型：需要多少内存</a></li>
+</ul>
+
+    <footer class="doc-meta">
+      <p>原文：<a href="https://koboldcpp.net/docs/troubleshooting/out-of-memory/" rel="noreferrer noopener">koboldcpp.net/docs/troubleshooting/out-of-memory</a> · 译文更新于 2026-12-08</p>
+    </footer>
+
+    <div class="page-nav" id="pt-page-nav"></div>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+<script src="../assets/doc.js"></script>
+</body>
+</html>

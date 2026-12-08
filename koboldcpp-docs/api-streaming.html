@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="anthropic" data-font="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>流式输出与多用户 - KoboldCpp 文档</title>
+<meta name="description" content="KoboldCpp 官方 wiki《流式输出与多用户》的中文译本。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23FAF9F5'/%3E%3Crect x='2.75' y='1.75' width='10.5' height='12.5' fill='none' stroke='%23D97757' stroke-width='1.5'/%3E%3Cpath d='M5.25 5.25h5.5M5.25 8h5.5M5.25 10.75h3' stroke='%23D97757' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/settings.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html">非茗的翻译文档库</a>
+  <span class="topbar-spacer"></span>
+  <button class="btn toc-btn" type="button" aria-expanded="false" aria-controls="pt-sidebar">目录</button>
+  <span id="settings-slot"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="pt-sidebar"></aside>
+
+  <main class="article">
+<h1>流式输出与多用户</h1>
+<p>流式传输会在生成过程中逐段发送回复，而不是等全部生成完毕再一次性返回。KoboldAI Lite 默认使用流式传输。</p>
+
+<h2 id="streaming-per-api">各 API 的流式传输</h2>
+<table>
+  <thead><tr><th>API</th><th>如何开启</th><th>格式</th></tr></thead>
+  <tbody>
+    <tr><td>KoboldAI</td><td>调用 <code>/api/extra/generate/stream</code> 代替 <code>/api/v1/generate</code></td><td>服务器发送事件（SSE）：<code>event: message</code> + <code>data:</code></td></tr>
+    <tr><td>OpenAI completions 和 chat</td><td><code>&quot;stream&quot;: true</code></td><td>SSE：若干 <code>data:</code> 行，最后一行为 <code>data: [DONE]</code></td></tr>
+    <tr><td>OpenAI Responses</td><td><code>&quot;stream&quot;: true</code></td><td>带具名 <code>event:</code> 行的 SSE</td></tr>
+    <tr><td>Anthropic Messages</td><td><code>&quot;stream&quot;: true</code></td><td>带具名 <code>event:</code> 行的 SSE</td></tr>
+    <tr><td>Ollama（<code>/api/generate</code>、<code>/api/chat</code>）</td><td>默认开启；<code>&quot;stream&quot;: false</code> 可关闭</td><td>NDJSON（<code>application/x-ndjson</code>），每行一个 JSON 对象</td></tr>
+  </tbody>
+</table>
+
+<h2 id="what-the-streams-look-like">流的内容示例</h2>
+<p>来自 KoboldCpp 的真实起始字节，已缩短。</p>
+<p><strong>KoboldAI</strong>（<code>/api/extra/generate/stream</code>）。最后一个事件带有 <code>finish_reason</code>；没有 <code>[DONE]</code>。</p>
+<pre><code>event: message
+data: {"token": " to the team", "finish_reason": null}
+
+event: message
+data: {"token": "", "finish_reason": "length"}</code></pre>
+<p><strong>OpenAI chat</strong>（<code>/v1/chat/completions</code>，<code>&quot;stream&quot;: true</code>）。Completions（<code>/v1/completions</code>）同样以 <code>data: [DONE]</code> 结束，但使用 <code>&quot;object&quot;: &quot;text_completion&quot;</code>，并把每一段放在 <code>choices[0].text</code> 而不是 <code>delta.content</code> 中。</p>
+<pre><code>data: {"id": "chatcmpl-…", "object": "chat.completion.chunk", …, "choices": [{"index": 0, "finish_reason": null, "delta": {"role": "assistant", "content": "Hi! How can I"}}]}
+
+data: [DONE]</code></pre>
+<p><strong>Anthropic</strong>（<code>/v1/messages</code>，<code>&quot;stream&quot;: true</code>）。事件按此顺序到达：<code>message_start</code>、<code>content_block_start</code>、<code>content_block_delta</code>（重复多次）、<code>content_block_stop</code>、<code>message_delta</code>（带 <code>stop_reason</code>）、<code>message_stop</code>。</p>
+<p><strong>Ollama</strong>（<code>/api/chat</code>）。每行一个 JSON 对象；最后一个带有 <code>&quot;done&quot;: true</code> 和 <code>done_reason</code>。</p>
+
+<h2 id="polling-instead-of-streaming-koboldai">用轮询代替流式传输（KoboldAI）</h2>
+<p>无法读取 SSE 的应用可以改用轮询：</p>
+<ol>
+  <li>用 <code>POST /api/v1/generate</code> 发起请求。</li>
+  <li>请求运行期间，调用 <code>/api/extra/generate/check</code> 获取截至当时已生成的文本。</li>
+</ol>
+<p>当多个用户共用服务器时，请在生成请求和 <code>POST /api/extra/generate/check</code> 中发送唯一的 <code>genkey</code>。这样每个用户只能看到自己的文本。</p>
+<p>KoboldAI Lite 也可以使用轮询；这是 Lite 设置中的一个选项。</p>
+
+<h2 id="stopping-a-generation">停止生成</h2>
+<ul>
+  <li><code>POST /api/extra/abort</code> 停止正在运行的生成。若请求体中带有 <code>genkey</code>，则只停止该密钥对应的请求。</li>
+  <li>图像生成会在客户端断开连接时停止，除非请求在 <code>kcpp_extra_args</code> 中设置了 <code>keep_image_gen_on_disconnect</code>。</li>
+</ul>
+
+<h2 id="tool-calls">工具调用</h2>
+<ul>
+  <li>未启用 <strong>Jinja for Tools</strong>（<code>--jinjatools</code>）时，工具调用回复会以流式格式一次性全部发送。</li>
+  <li>启用 <strong>Jinja for Tools</strong> 后，如果 KoboldCpp 能识别该模型的工具调用格式，工具调用会在生成过程中流式发送。否则一次性发送。<strong>Jinja for Tools</strong> 位于 <strong>Context</strong> 标签页，同时会开启 <strong>Use Jinja</strong>。</li>
+  <li>在工具调用流式传输期间，KoboldCpp 会不时发送空白字符以保持连接。</li>
+</ul>
+<p>如果生成在流式传输中途失败，KoboldCpp 会在流中发送一个错误对象。</p>
+
+<h2 id="several-users-at-once">同时有多个用户</h2>
+<p>KoboldCpp 一次只为一个请求生成文本。其他请求在队列中等待，依次执行。<strong>Network</strong> 标签页上的 <strong>Multiuser Queue:</strong>（<code>--multiuser</code>）设置一次接受多少个请求，包含正在运行的那个：</p>
+<table>
+  <thead><tr><th><code>--multiuser</code></th><th>行为</th></tr></thead>
+  <tbody>
+    <tr><td><code>10</code>（默认）</td><td>1 个请求运行，最多 9 个等待</td></tr>
+    <tr><td><code>N</code>（2 或更大）</td><td>1 个请求运行，最多 N−1 个等待</td></tr>
+    <tr><td><code>1</code></td><td>与 10 相同</td></tr>
+    <tr><td><code>0</code></td><td>无队列：一个请求运行时，其他请求得到 HTTP 503</td></tr>
+  </tbody>
+</table>
+<p>发现队列已满的请求会得到 HTTP 503 以及 <code>{&quot;detail&quot;: {&quot;msg&quot;: &quot;Server is busy; please try again later.&quot;, &quot;type&quot;: &quot;service_unavailable&quot;}}</code>。</p>
+<p>以下是用同时发出的四个请求测得的结果，每个请求约耗时 2.5 秒：</p>
+<table>
+  <thead><tr><th><code>--multiuser</code></th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>默认</td><td>4 个全部成功，分别在约 2.5、5、7.5 和 10 秒后完成</td></tr>
+    <tr><td><code>2</code></td><td>2 个成功，2 个得到 503</td></tr>
+    <tr><td><code>0</code></td><td>1 个成功，3 个得到 503</td></tr>
+  </tbody>
+</table>
+<p><code>0</code> 的例外情况：</p>
+<ul>
+  <li>加载了 Whisper、图像、TTS 或嵌入模型时，<code>0</code> 的作用等同于 <code>2</code>。</li>
+  <li>否则，如果 <strong>Parallel Requests:</strong> 大于 1，<code>0</code> 的作用等同于 <code>10</code>。</li>
+  <li>启动器会把小于 2 的值显示为 10。含 <code>multiuser</code> 为 <code>0</code> 的 <code>.kcpps</code> 在启动器中加载后会变成 10。</li>
+</ul>
+<p><code>GET /api/extra/perf</code> 会显示当前队列。</p>
+
+<h2 id="advanced-parallel-requests">高级：并行请求</h2>
+<p><strong>Network</strong> 标签页上的 <strong>Parallel Requests:</strong>（<code>--parallelrequests N</code>，也写作 <code>--contbatch</code>）使用连续批处理同时运行最多 N 个文本请求。该功能为实验性。</p>
+<ul>
+  <li>取值 0 到 32；0 和 1 表示关闭。</li>
+  <li>它会关闭 <strong>Use ContextShift</strong>。</li>
+  <li>只有纯文本请求会并行运行。带图像或音频、语法、禁用字符串、多个采样器（DRY、XTC、Mirostat 等）、工具调用或推理强度的请求一次只运行一个。<strong>Use SmartCache</strong>、草稿模型和 <strong>Enable Guidance</strong> 也会关闭批处理。</li>
+  <li>当某个请求无法批处理时，控制台会输出 <code>Batching disabled due to …</code>。</li>
+</ul>
+<p>完整列表参见<a href="reference-flags.html#parallelrequests">选项参考</a>。</p>
+
+<h2 id="related">相关</h2>
+<ul>
+  <li><a href="api-passwords-and-security.html">密码与安全</a>，其中有 <code>--ratelimit</code> 和其他限制</li>
+  <li><a href="api-endpoints.html">端点</a></li>
+  <li><a href="features-multiplayer-and-saves.html">多用户与存档</a></li>
+</ul>
+
+    <footer class="doc-meta">
+      <p>原文：<a href="https://koboldcpp.net/docs/api/streaming/" rel="noreferrer noopener">koboldcpp.net/docs/api/streaming</a> · 译文更新于 2026-12-08</p>
+    </footer>
+
+    <div class="page-nav" id="pt-page-nav"></div>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+<script src="../assets/doc.js"></script>
+</body>
+</html>

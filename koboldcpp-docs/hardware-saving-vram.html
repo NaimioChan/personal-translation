@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="anthropic" data-font="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>节省显存 - KoboldCpp 文档</title>
+<meta name="description" content="KoboldCpp 官方 wiki《节省显存》的中文译本。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23FAF9F5'/%3E%3Crect x='2.75' y='1.75' width='10.5' height='12.5' fill='none' stroke='%23D97757' stroke-width='1.5'/%3E%3Cpath d='M5.25 5.25h5.5M5.25 8h5.5M5.25 10.75h3' stroke='%23D97757' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/settings.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html">非茗的翻译文档库</a>
+  <span class="topbar-spacer"></span>
+  <button class="btn toc-btn" type="button" aria-expanded="false" aria-controls="pt-sidebar">目录</button>
+  <span id="settings-slot"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="pt-sidebar"></aside>
+
+  <main class="article">
+<h1>节省显存</h1>
+<p>当模型无法完整放进显卡时，这些选项可以减少它所需的显存。</p>
+<table>
+  <thead><tr><th>选项</th><th>启动器</th><th>命令行选项</th><th>代价</th></tr></thead>
+  <tbody>
+    <tr><td>更小的上下文</td><td><strong>Context Size:</strong></td><td><code>--contextsize</code></td><td>模型记住的文本更少</td></tr>
+    <tr><td>量化 KV 缓存</td><td><strong>Quantize KV Cache:</strong>（Context 选项卡）</td><td><code>--quantkv</code></td><td>配合 flash attention（默认开启）效果最好</td></tr>
+    <tr><td>更小的量化</td><td>另选一个文件</td><td></td><td>损失一些质量</td></tr>
+    <tr><td>MoE 专家放在 CPU 上</td><td><strong>MoE CPU Layers:</strong>（Context 选项卡）</td><td><code>--moecpu</code></td><td>更慢，仅适用于 MoE 模型</td></tr>
+    <tr><td>视觉投影器放在 CPU 上</td><td><strong>V.Force CPU</strong>（Loaded Files 选项卡）</td><td><code>--mmprojcpu</code></td><td>图像在 CPU 上处理</td></tr>
+    <tr><td>更少的 GPU 层</td><td><strong>GPU Layers:</strong></td><td><code>--gpulayers</code></td><td>更慢；autofit 会替你完成</td></tr>
+    <tr><td>更小的批大小</td><td><strong>Batch Size:</strong>（Hardware 选项卡）</td><td><code>--batchsize</code></td><td>提示词处理更慢</td></tr>
+    <tr><td>KV 缓存放在内存中</td><td><strong>No KV offload</strong>（Hardware 选项卡）</td><td><code>--lowvram</code></td><td>慢得多</td></tr>
+  </tbody>
+</table>
+<p>使用 Qwen3-VL-8B Q4_K_S 在默认上下文（16384）下、于 RTX 3090（CUDA，KoboldCpp 1.122.1）上测得，提示词约 1,000 token。显存为 <code>nvidia-smi</code> 显示的该卡数值：</p>
+<table>
+  <thead><tr><th>设置</th><th>显存</th><th>提示词处理（token/s）</th><th>生成（token/s）</th></tr></thead>
+  <tbody>
+    <tr><td>默认（全部 37 层，<code>f16</code> KV 缓存，flash attention）</td><td>7192 MiB</td><td>6789</td><td>86.9</td></tr>
+    <tr><td><code>--quantkv q8_0</code></td><td>6096 MiB</td><td>5842</td><td>84.9</td></tr>
+    <tr><td><code>--quantkv q4_0</code></td><td>5512 MiB</td><td>5807</td><td>84.0</td></tr>
+    <tr><td><code>--gpulayers 30</code></td><td>5988 MiB</td><td>3235</td><td>45.2</td></tr>
+    <tr><td><code>--batchsize 256</code></td><td>7038 MiB</td><td>4247</td><td>86.7</td></tr>
+    <tr><td><code>--lowvram</code></td><td>4860 MiB</td><td>3324</td><td>38.3</td></tr>
+    <tr><td><code>--noflashattention</code></td><td>8064 MiB</td><td>5074</td><td>51.5</td></tr>
+  </tbody>
+</table>
+<p>量化 KV 缓存在这里节省了 1.1 到 1.7 GB；生成慢了 2–3%，提示词处理慢了约 15%。在 Radeon RX 7600 XT（Vulkan）上，显存节省情况类似。</p>
+<p>关于内存都去了哪里，请参见<a href="models-memory.html">模型需要多少内存</a>。</p>
+
+<h2 id="quantize-the-kv-cache">量化 KV 缓存</h2>
+<p>KV 缓存保存上下文。<strong>Context</strong> 选项卡上的 <strong>Quantize KV Cache:</strong>（<code>--quantkv</code>）以更小的格式存储它。</p>
+<p>最后一列是 Qwen3-VL-8B 在默认上下文下的 KV 缓存，在 Radeon RX 7600 XT 上测得。</p>
+<table>
+  <thead><tr><th>取值</th><th>与 <code>f16</code> 相比的大小</th><th>Qwen3-VL-8B</th></tr></thead>
+  <tbody>
+    <tr><td><code>f16</code>（默认）</td><td>100%</td><td>2340 MiB</td></tr>
+    <tr><td><code>bf16</code></td><td>100%</td><td>未测量</td></tr>
+    <tr><td><code>q8_0</code></td><td>约 53%</td><td>1243 MiB</td></tr>
+    <tr><td><code>q5_1</code></td><td>约 38%</td><td>877.5 MiB</td></tr>
+    <tr><td><code>q4_0</code></td><td>约 28%</td><td>658.1 MiB</td></tr>
+  </tbody>
+</table>
+<p>例如（<code>koboldcpp</code> 指你的 KoboldCpp 文件；参见<a href="settings-command-line.html">命令行</a>）：</p>
+<pre data-title="终端"><code>koboldcpp --model mymodel.gguf --quantkv q8_0</code></pre>
+<ul>
+  <li>要获得完整效果，它需要 flash attention。没有 flash attention 时，缓存中只有 K 那一半被量化（<code>bf16</code> 除外），并且 KoboldCpp 会警告：“Quantized KV was used without flash attention! This is NOT RECOMMENDED! … In some cases, it might even use more VRAM when doing a full offload.”</li>
+  <li>在 Radeon RX 7600 XT 上使用 Qwen3-VL-8B 时，没有 flash attention 的 <code>q8_0</code> 占用 7947 MiB 显存，比默认 <code>f16</code> 缓存配合 flash attention（6813 MiB）还多，因为计算缓冲区从 337 MiB 增长到 2156.6 MiB。</li>
+  <li>它可以与 <a href="settings-context-size.html#reusing-context-between-requests">ContextShift</a> 一起使用。</li>
+  <li>旧的数字取值仍然有效：<code>0</code> = <code>f16</code>，<code>1</code> = <code>q8_0</code>，<code>2</code> = <code>q4_0</code>，<code>3</code> = <code>bf16</code>。</li>
+</ul>
+<p>Gemma 3 4B 在默认上下文下的 KV 缓存，在 KoboldCpp 1.122.1 与 Radeon RX 7600 XT 上测得。Gemma 3 使用 SWA：其 34 层中的 5 层保留完整上下文，其余 29 层只保留 1664 个 token。</p>
+<table>
+  <thead><tr><th><code>--quantkv</code></th><th>5 个完整上下文层</th><th>29 个 SWA 层</th></tr></thead>
+  <tbody>
+    <tr><td><code>f16</code>（默认）</td><td>325 MiB</td><td>188.5 MiB</td></tr>
+    <tr><td><code>q8_0</code></td><td>172.7 MiB</td><td>100.1 MiB</td></tr>
+    <tr><td><code>q4_0</code></td><td>91.4 MiB</td><td>53.0 MiB</td></tr>
+  </tbody>
+</table>
+
+<h2 id="flash-attention">Flash attention</h2>
+<p>Flash attention <strong>默认开启</strong>。<strong>Quick Launch</strong> 和 <strong>Hardware</strong> 选项卡上的 <strong>Use FlashAttention</strong> 在取消勾选时会关闭它（<code>--noflashattention</code>、<code>-nofa</code>）。请保持开启，尤其是在使用量化 KV 缓存时。</p>
+<p>在 Radeon RX 7600 XT 上使用 Gemma 3 4B 时，关闭 flash attention 后 <code>f16</code> KV 缓存大小不变，而生成变慢。</p>
+<p>旧的 <code>--flashattention</code> 选项没有效果。旧的 <code>.kcpps</code> 文件中若为 <code>&quot;flashattention&quot;: false</code>，会<strong>关闭</strong> flash attention；若为 <code>&quot;useswa&quot;: false</code>，会关闭 SWA；重用旧配置文件时请检查这些设置。</p>
+
+<h2 id="swa">SWA</h2>
+<p>某些模型（例如 Gemma 3 系列）使用滑动窗口注意力（SWA）。KoboldCpp 默认使用它，它们的 KV 缓存小得多。</p>
+<ul>
+  <li><strong>Context</strong> 选项卡上的 <strong>Allow SWA</strong> 控制它。取消勾选或传入 <code>--noswa</code> 可获得完整大小的缓存。</li>
+  <li>开启 SWA 时无法使用 ContextShift。控制台会输出 “Note that using SWA Mode cannot be used with Context Shifting!”。</li>
+  <li><strong>SWA Padding Tokens:</strong>（<code>--swapadding</code>）为 SWA 缓存增加余量。余量越多，KoboldCpp 在不得不重新处理提示词之前能回退得越远，代价是占用一些内存。</li>
+</ul>
+
+<h2 id="moe-models">MoE 模型</h2>
+<p>混合专家（MoE）模型有许多“专家”权重，每个 token 只用到其中少数几个。把专家放在系统内存中、其余部分放在 GPU 上，通常能让大型 MoE 模型在小显存的 GPU 上运行。</p>
+<p>当模型放不下时，autofit 会自行这样做：它把所有层留在 GPU 上，并把最后几层的专家权重移到 CPU。例如，Qwen3-30B-A3B 在 16k 上下文下、于 16 GB 的 Radeon RX 7600 XT（Vulkan，节选）：</p>
+<pre><code>Autofit Success: 1, Autofit Result: -c 16512 -ngl 49 -ot blk\.25\.ffn_(gate|gate_up|down).*=CPU,blk\.26\.ffn_(up|down|gate_up|gate)_(ch|)exps=CPU,...</code></pre>
+<p><code>-ngl 49</code> 表示全部层。<code>-ot …=CPU</code> 模式把从第 25 层起的专家权重移到 CPU。</p>
+<p><strong>Context</strong> 选项卡上的 <strong>MoE CPU Layers:</strong>（<code>--moecpu N</code>）把前 N 层的专家权重留在 CPU 上。不带数字的 <code>--moecpu</code> 会把它们全部留在那里。</p>
+<pre data-title="终端"><code>koboldcpp --model my-moe-model.gguf --usecuda --moecpu --gpulayers 99</code></pre>
+<ul>
+  <li>使用 <code>--moecpu</code> 时，autofit 不会自行开启。请自行设置 <strong>GPU Layers:</strong>；一个不小于层数的数值会把所有非专家部分放到 GPU 上。</li>
+  <li><strong>Force AutoFit</strong> 会忽略 <code>--moecpu</code>。</li>
+  <li>只有当 KoboldCpp 在 CPU 之外还使用 GPU 时它才会生效。</li>
+  <li>该值上限为 200。</li>
+</ul>
+<p>Qwen3-30B-A3B Q4_K_M 在 16k 上下文下、于 Radeon RX 7600 XT（Vulkan）上，<code>--moecpu --gpulayers 99</code> 占用 2724 MiB 显存，而 autofit 为 11472 MiB，每秒生成 15.1 个 token 而非 17.2 个。</p>
+<p><strong>FFN CPU Layers:</strong>（<code>--ffncpu N</code>）对普通（稠密）模型的前馈权重做同样的事。</p>
+<p><strong>MoE Experts:</strong>（<code>--moeexperts N</code>）改变每个 token 使用多少个专家。默认遵循模型文件。这会改变模型的输出质量与速度。</p>
+
+<h2 id="kv-cache-in-system-ram">KV 缓存放在系统内存中</h2>
+<p><strong>Hardware</strong> 选项卡上的 <strong>No KV offload</strong>（<code>--lowvram</code>、<code>-nkvo</code>）在层于 GPU 上运行时把 KV 缓存留在系统内存中。这样能放下更多层，但速度慢得多。它适用于 CUDA 和 Vulkan。请把它当作最后的手段。</p>
+
+<h2 id="advanced-override-tensors">进阶：覆盖张量</h2>
+<p><strong>Context</strong> 选项卡上的 <strong>Override Tensors:</strong>（<code>--overridetensors</code>、<code>-ot</code>）把名称匹配某个模式的张量放到指定设备上，用法与 llama.cpp 相同：<code>regex=buffer type</code>，用逗号分隔。<code>--moecpu</code> 和 <code>--ffncpu</code> 是添加此类模式的快捷方式。与它们一样，它会阻止 autofit 自行开启，并且 <strong>Force AutoFit</strong> 会忽略它。</p>
+<p>缓冲区类型是一个设备名：CUDA 下为 <code>CUDA0</code> 或 <code>CPU</code>，Vulkan 下为 <code>Vulkan0</code> 或 <code>CPU</code>，ROCm 下为 <code>ROCm0</code> 或 <code>CPU</code>。控制台会在 <code>Handling Override Tensors for backends:</code> 之后列出接受的名称。未知名称会输出 <code>Unknown Buffer Type: &lt;name&gt;</code>，并且该模式会被忽略。</p>
+
+<h2 id="advanced-loading-options-mmap-mlock-direct-io">进阶：加载选项（mmap、mlock、direct I/O）</h2>
+<p>这些选项改变模型文件被读入内存的方式，而不是它占用的显存大小。</p>
+<table>
+  <thead><tr><th>选项</th><th>启动器</th><th>命令行选项</th><th>效果</th></tr></thead>
+  <tbody>
+    <tr><td>mmap</td><td><strong>Use MMAP</strong></td><td><code>--usemmap</code></td><td>把文件映射到内存，而不是读取它。默认关闭。启动器提示模型“will not be unloadable”。</td></tr>
+    <tr><td>mlock</td><td><strong>Use mlock</strong>（Hardware 选项卡）</td><td><code>--usemlock</code></td><td>防止模型的内存被换出。“Not usually recommended.”</td></tr>
+    <tr><td>Direct I/O</td><td><strong>Direct I/O</strong>（Hardware 选项卡）</td><td><code>--usedirectio</code></td><td>在 Linux 上以 direct I/O 读取文件，某些驱动器上可能加载更快。在其他系统上被忽略。</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>mmap 和 direct I/O 不能同时使用。direct I/O 优先于 mlock。</li>
+  <li>使用 mmap 或 direct I/O 时，CPU 后端不会重新打包权重。</li>
+  <li>旧的 <code>--nommap</code> 选项没有效果，因为 mmap 默认关闭。</li>
+</ul>
+<p>使用 Qwen3-VL-8B、全部层都在 Radeon RX 7600 XT 上时，留在内存中的 334 MiB 权重通过 mmap 从文件映射（日志中为 <code>CPU_Mapped</code>）。该进程在 mmap 下使用 504 MB 内存，在 direct I/O 下使用 187 MB。</p>
+
+<h2 id="related">相关</h2>
+<ul>
+  <li><a href="models-memory.html">模型需要多少内存</a></li>
+  <li><a href="hardware-gpu-layers.html">GPU 层数</a></li>
+  <li><a href="troubleshooting-out-of-memory.html">内存不足</a></li>
+</ul>
+
+    <footer class="doc-meta">
+      <p>原文：<a href="https://koboldcpp.net/docs/hardware/saving-vram/" rel="noreferrer noopener">koboldcpp.net/docs/hardware/saving-vram</a> · 译文更新于 2026-12-08</p>
+    </footer>
+
+    <div class="page-nav" id="pt-page-nav"></div>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+<script src="../assets/doc.js"></script>
+</body>
+</html>

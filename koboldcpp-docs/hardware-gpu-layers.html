@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="anthropic" data-font="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU 层数 - KoboldCpp 文档</title>
+<meta name="description" content="KoboldCpp 官方 wiki《GPU 层数》的中文译本。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23FAF9F5'/%3E%3Crect x='2.75' y='1.75' width='10.5' height='12.5' fill='none' stroke='%23D97757' stroke-width='1.5'/%3E%3Cpath d='M5.25 5.25h5.5M5.25 8h5.5M5.25 10.75h3' stroke='%23D97757' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/settings.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html">非茗的翻译文档库</a>
+  <span class="topbar-spacer"></span>
+  <button class="btn toc-btn" type="button" aria-expanded="false" aria-controls="pt-sidebar">目录</button>
+  <span id="settings-slot"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="pt-sidebar"></aside>
+
+  <main class="article">
+<h1>GPU 层数</h1>
+<p>模型由层组成。<strong>GPU Layers:</strong> 决定有多少层在显卡上运行。其余层在处理器上从系统内存运行，速度较慢。</p>
+<p><strong>GPU Layers:</strong> 位于 <strong>Quick Launch</strong> 和 <strong>Hardware</strong> 选项卡上。它只在 <strong>Backend:</strong> 为 GPU 后端（<strong>Use CUDA</strong>、<strong>Use Vulkan</strong> 或 <strong>Use hipBLAS (ROCm)</strong>）时出现，在 macOS 上则始终显示。使用 <strong>Use CPU</strong> 时它会隐藏。参见<a href="hardware-backends.html">GPU 后端</a>。</p>
+<table>
+  <thead><tr><th>设置</th><th>启动器</th><th>选项</th></tr></thead>
+  <tbody>
+    <tr><td>自动（默认）</td><td><strong>GPU Layers:</strong> <code>-1</code> 或留空</td><td><code>--gpulayers -1</code></td></tr>
+    <tr><td>固定数值</td><td><strong>GPU Layers:</strong> <code>N</code></td><td><code>--gpulayers N</code></td></tr>
+    <tr><td>不使用 GPU</td><td><strong>GPU Layers:</strong> <code>0</code></td><td><code>--gpulayers 0</code></td></tr>
+  </tbody>
+</table>
+<p><code>--gpu-layers</code>、<code>--n-gpu-layers</code> 和 <code>-ngl</code> 是 <code>--gpulayers</code> 的其他名称。</p>
+<p>字段旁边，启动器会用黄色显示模型的层数，例如“(Auto) (N Total Layers)”。</p>
+
+<h2 id="automatic-autofit">自动：autofit</h2>
+<p>除非有理由改动，否则请把 <strong>GPU Layers:</strong> 保持在 <code>-1</code>。使用 GPU 后端时，KoboldCpp 会使用 llama.cpp 的 <strong>autofit</strong>：它计算你的显存能容纳多少内容，并尽可能多地把模型放到 GPU 上。控制台会显示：</p>
+<pre><code>Auto Recommended GPU Layers: &#x3C;N>
+GPU layers is default: Will enable AutoFit for increased estimation accuracy.
+Autofit Success: 1, Autofit Result: -c &#x3C;context> -ngl &#x3C;layers></code></pre>
+<p>默认上下文下的示例：</p>
+<table>
+  <thead><tr><th>模型</th><th>GPU</th><th>Autofit 结果</th><th>已用显存</th></tr></thead>
+  <tbody>
+    <tr><td>Qwen3-VL-8B Q4_K_S（4.80 GB 文件）</td><td>Radeon RX 7600 XT，16 GB</td><td><code>-c 16512 -ngl -1</code></td><td>6813 MiB</td></tr>
+    <tr><td>Qwen3-VL-8B Q4_K_S</td><td>RTX 3090，24 GB</td><td><code>-c 16512 -ngl -1</code></td><td>7192 MiB</td></tr>
+    <tr><td>Qwen3-32B Q4_K_M（19.8 GB 文件）</td><td>RTX 3090，24 GB</td><td><code>-c 16512 -ngl 64</code></td><td>22842 MiB</td></tr>
+    <tr><td>Qwen3-32B Q4_K_M</td><td>2x RTX 3090</td><td><code>-c 16512 -ngl -1</code></td><td>11828 + 11888 MiB</td></tr>
+  </tbody>
+</table>
+<p>Qwen3-32B 有 65 层（64 层加输出层），因此在单块 RTX 3090 上 <code>-ngl 64</code> 会把一层留在 CPU 上。</p>
+<ul>
+  <li><code>-ngl</code> 后的数字是 autofit 选择的 GPU 层数；<code>-1</code> 表示所有层。<code>-c</code> 后的数字是上下文大小加上 128 个 token 的余量。有多块 GPU 时，<code>-ts</code> 显示 autofit 选择的拆分方式。如果模型无需改动就能装下，如 2x RTX 3090 的示例，该行就没有 <code>-ts</code>。</li>
+  <li>“Auto Recommended GPU Layers”是 KoboldCpp 自己的粗略估算，在 autofit 运行前打印。仅在 autofit 失败（<code>Autofit Success: 0</code>）时使用。</li>
+  <li>Autofit 会考虑上下文大小、其他已加载的模型、视觉投影器和草稿模型。</li>
+  <li>它在每块 GPU 上保留 1024 MB 显存作为安全余量。</li>
+</ul>
+<p>在两种情况下，<code>-1</code> 的含义有所不同：</p>
+<ul>
+  <li><strong>没有 GPU 后端</strong>（选择了 CPU，或未找到 GPU）：<code>-1</code> 会变成 <code>0</code>。控制台会打印“No GPU backend found, or could not automatically determine GPU layers. You may prefer to set layers manually.”。</li>
+  <li><strong>macOS：</strong><code>-1</code> 会把所有层放到 GPU 上。参见<a href="hardware-apple-silicon.html">Apple Silicon</a>。</li>
+</ul>
+<p>当你同时设置了 <strong>Tensor Split:</strong>（<code>--tensor_split</code>）、<strong>Override Tensors:</strong>（<code>--overridetensors</code>）、<strong>MoE CPU Layers:</strong>（<code>--moecpu</code>）或 <strong>FFN CPU Layers:</strong>（<code>--ffncpu</code>）时，autofit 不会自行启用。此时只会使用粗略估算，因此请自行设置 <strong>GPU Layers:</strong>。</p>
+
+<h2 id="setting-layers-yourself">自行设置层数</h2>
+<p>除 <code>-1</code> 以外的数字会关闭 autofit，并把恰好这么多层放到 GPU 上。</p>
+<ol class="sl-steps">
+  <li>从自动设置开始，并记下“Autofit Result”一行中 <code>-ngl</code> 后面的数字。</li>
+  <li>把 <strong>GPU Layers:</strong> 设为该数字。不小于模型层数的数字会把整个模型放到 GPU 上。</li>
+  <li>如果加载因内存不足错误而失败，把数字减少几层再试。</li>
+</ol>
+<p>启动器的提示框警告：“The auto estimation is often inaccurate! Please set layers yourself for best results!”</p>
+<ul>
+  <li><code>0</code> 会完全在 CPU 上运行。如果你没有设置后端，它还会跳过自动后端选择，因此即使有 GPU，也会加载 CPU 后端。</li>
+  <li><code>--gpulayers</code> 不带数字表示 <strong>1</strong> 层，而不是自动。</li>
+  <li>使用 <strong>Use CPU</strong>（<code>--usecpu</code>）时，层数会被忽略（macOS 和 <a href="hardware-rpc.html">RPC</a> 连接模式除外），KoboldCpp 会打印“WARNING: GPU layers is set, but a GPU backend was not selected! GPU will not be used!”。</li>
+</ul>
+
+<h2 id="force-autofit">强制 AutoFit</h2>
+<p><strong>Quick Launch</strong> 和 <strong>Hardware</strong> 选项卡上的 <strong>Force AutoFit</strong>（<code>--autofit</code>）会不顾其他任何设置直接运行 autofit。它会隐藏 <strong>GPU Layers:</strong> 字段。</p>
+<ul>
+  <li>它会覆盖你设置的层数和张量拆分。</li>
+  <li>它会忽略 <strong>MoE CPU Layers:</strong>、<strong>FFN CPU Layers:</strong> 和 <strong>Override Tensors:</strong>，并在控制台中说明。</li>
+  <li>启动器将其标记为实验性功能，并注明“Not recommended for multi model setups”。</li>
+</ul>
+
+<h2 id="advanced-autofit-padding">进阶：autofit 余量</h2>
+<p><strong>Hardware</strong> 选项卡上的 <strong>Autofit Padding (MB):</strong>（<code>--autofitpadding</code>）设置 autofit 在第一个 GPU 上保留多少空闲显存。默认为 1024。</p>
+<blockquote>
+  <p><strong>仅适用于 Force AutoFit</strong></p>
+  <p>只有在 <strong>Force AutoFit</strong>（<code>--autofit</code>）开启时才会使用该余量。当 <strong>GPU Layers:</strong> 为 <code>-1</code> 使 autofit 自动启用时，余量会被重置为 1024 MB。</p>
+</blockquote>
+<p>例如（<code>koboldcpp</code> 代表你的 KoboldCpp 文件；参见<a href="settings-command-line.html">命令行</a>）：</p>
+<pre data-title="终端"><code>koboldcpp --model mymodel.gguf --autofit --autofitpadding 2048</code></pre>
+<p>控制台随后会显示预留量：“Autofit Reserve Space: N MB”。它会在余量之上加上其他已加载的模型。</p>
+
+<h2 id="advanced-the-rough-estimate">进阶：粗略估算</h2>
+<p>回退估算是一个简单的公式，基于文件大小、上下文大小、批大小以及模型的层数和头数。</p>
+<ul>
+  <li>它至少保留 1.25 GiB 空闲显存，或 0.5 GiB 加上其他程序使用的量，取两者中较大者。</li>
+  <li>当其他程序使用超过 2.5 GiB 显存时，它会发出警告。</li>
+  <li>有多块 GPU 时，它使用<strong>最小</strong>那块 GPU 的显存。</li>
+  <li>对于拆分的 GGUF 文件，它不太准确，并会说明这一点。</li>
+  <li>估算为 2 层或更少时会变成 0。</li>
+</ul>
+
+<h2 id="related">相关内容</h2>
+<ul>
+  <li><a href="models-memory.html">模型需要多少内存</a></li>
+  <li><a href="hardware-saving-vram.html">节省显存</a></li>
+  <li><a href="hardware-multi-gpu.html">多 GPU</a></li>
+</ul>
+
+    <footer class="doc-meta">
+      <p>原文：<a href="https://koboldcpp.net/docs/hardware/gpu-layers/" rel="noreferrer noopener">koboldcpp.net/docs/hardware/gpu-layers</a> · 译文更新于 2026-12-08</p>
+    </footer>
+
+    <div class="page-nav" id="pt-page-nav"></div>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+<script src="../assets/doc.js"></script>
+</body>
+</html>

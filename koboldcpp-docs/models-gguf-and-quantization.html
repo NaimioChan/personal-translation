@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="anthropic" data-font="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GGUF 与量化 - KoboldCpp 文档</title>
+<meta name="description" content="KoboldCpp 官方 wiki《GGUF 与量化》的中文译本。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23FAF9F5'/%3E%3Crect x='2.75' y='1.75' width='10.5' height='12.5' fill='none' stroke='%23D97757' stroke-width='1.5'/%3E%3Cpath d='M5.25 5.25h5.5M5.25 8h5.5M5.25 10.75h3' stroke='%23D97757' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/settings.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html">非茗的翻译文档库</a>
+  <span class="topbar-spacer"></span>
+  <button class="btn toc-btn" type="button" aria-expanded="false" aria-controls="pt-sidebar">目录</button>
+  <span id="settings-slot"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="pt-sidebar"></aside>
+
+  <main class="article">
+<h1>GGUF 与量化</h1>
+<p>KoboldCpp 以 <strong>GGUF</strong> 格式运行模型（文件以 <code>.gguf</code> 结尾）。一个 GGUF 文件把模型的权重和元数据都放在同一个文件里。大多数 GGUF 模型都能在 KoboldCpp 中运行。采用新架构的模型需要支持该架构的 KoboldCpp 版本。</p>
+<p>大多数模型都有多个不同大小的版本，称为<strong>量化版本</strong>（quant）。量化版本写在文件名里，例如 <code>gemma-3-4b-it-Q4_K_M.gguf</code> 中的 <code>Q4_K_M</code>。</p>
+
+<h2 id="choosing-a-quant">选择量化版本</h2>
+<ul>
+  <li>从 <strong>Q4_K_M</strong> 或 <strong>Q4_K_S</strong> 开始。KoboldCpp 推荐的新手模型使用的就是这些。</li>
+  <li>在同一模型的 K-quant（<code>Q2_K</code> 到 <code>Q6_K</code>）范围内，文件越大，质量越好，占用的内存也越多。在与你所用的上下文一起能放进内存的前提下，选最大的那个。参见<a href="models-memory.html">模型需要多少内存</a>。</li>
+  <li>只在同一个量化系列内比较文件大小。<code>Q4_1</code> 比 <code>Q4_K_M</code> 大，但质量更低；<code>Q5_1</code> 比 <code>Q5_K_M</code> 大，但质量更低。</li>
+  <li>低于 Q4 时，质量会迅速下降（见下表）。</li>
+</ul>
+
+<h2 id="quant-names">量化版本名称</h2>
+<table>
+  <thead><tr><th>系列</th><th>名称</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>K-quant</td><td><code>Q2_K</code>, <code>Q3_K_S</code>, <code>Q3_K_M</code>, <code>Q3_K_L</code>, <code>Q4_K_S</code>, <code>Q4_K_M</code>, <code>Q5_K_S</code>, <code>Q5_K_M</code>, <code>Q6_K</code></td><td>常用的选择。数字是每权重的近似比特数。</td></tr>
+    <tr><td>旧式量化</td><td><code>Q4_0</code>, <code>Q4_1</code>, <code>Q5_0</code>, <code>Q5_1</code>, <code>Q8_0</code></td><td>较旧的类型。<code>Q8_0</code> 是最大的量化版本，也最接近原始模型。</td></tr>
+    <tr><td>I-quant</td><td><code>IQ1_S</code>, <code>IQ1_M</code>, <code>IQ2_XXS</code>, <code>IQ2_XS</code>, <code>IQ2_S</code>, <code>IQ2_M</code>, <code>IQ3_XXS</code>, <code>IQ3_XS</code>, <code>IQ3_S</code>, <code>IQ3_M</code>, <code>IQ4_XS</code>, <code>IQ4_NL</code></td><td>数字是每权重的近似比特数。数字相同时，后缀表示大小：<code>XXS</code> 最小，然后是 <code>XS</code>、<code>S</code> 和 <code>M</code>。</td></tr>
+    <tr><td>未量化</td><td><code>F16</code>, <code>BF16</code></td><td>每权重 16 比特，大小约为 <code>Q8_0</code> 的两倍。</td></tr>
+  </tbody>
+</table>
+<p>不带后缀的 <code>Q3_K</code>、<code>Q4_K</code> 和 <code>Q5_K</code> 是 <code>Q3_K_M</code>、<code>Q4_K_M</code> 和 <code>Q5_K_M</code> 的其他名称。</p>
+<p><code>_S</code>、<code>_M</code> 和 <code>_L</code>（small、medium、large）会在一个文件里混用不同的量化类型：部分张量会使用更大的类型。这就是为什么 <code>Q4_K_S</code> 和 <code>Q4_K_M</code> 都属于“Q4_K”，大小却不同。</p>
+
+<h3 id="size-and-quality-loss-per-quant">各量化版本的大小与质量损失</h3>
+<p>llama.cpp 的 quantize 工具为 Llama-3-8B 列出了以下参考值。“质量损失”是与原模型相比困惑度的增加量；越低越好。</p>
+<table>
+  <thead><tr><th>量化版本</th><th>文件大小</th><th>质量损失</th></tr></thead>
+  <tbody>
+    <tr><td><code>Q2_K</code></td><td>2.96 GB</td><td>+3.5199</td></tr>
+    <tr><td><code>Q3_K_S</code></td><td>3.41 GB</td><td>+1.6321</td></tr>
+    <tr><td><code>Q3_K_M</code></td><td>3.74 GB</td><td>+0.6569</td></tr>
+    <tr><td><code>Q3_K_L</code></td><td>4.03 GB</td><td>+0.5562</td></tr>
+    <tr><td><code>Q4_0</code></td><td>4.34 GB</td><td>+0.4685</td></tr>
+    <tr><td><code>Q4_K_S</code></td><td>4.37 GB</td><td>+0.2689</td></tr>
+    <tr><td><code>Q4_K_M</code></td><td>4.58 GB</td><td>+0.1754</td></tr>
+    <tr><td><code>Q4_1</code></td><td>4.78 GB</td><td>+0.4511</td></tr>
+    <tr><td><code>Q5_0</code></td><td>5.21 GB</td><td>+0.1316</td></tr>
+    <tr><td><code>Q5_K_S</code></td><td>5.21 GB</td><td>+0.1049</td></tr>
+    <tr><td><code>Q5_K_M</code></td><td>5.33 GB</td><td>+0.0569</td></tr>
+    <tr><td><code>Q5_1</code></td><td>5.65 GB</td><td>+0.1062</td></tr>
+    <tr><td><code>Q6_K</code></td><td>6.14 GB</td><td>+0.0217</td></tr>
+    <tr><td><code>Q8_0</code></td><td>7.96 GB</td><td>+0.0026</td></tr>
+  </tbody>
+</table>
+<p>其他模型的文件大小各不相同；此表展示的是各量化版本之间的相对关系。</p>
+
+<h2 id="inspect-a-model-file">检查模型文件</h2>
+<p>在 <strong>Extra</strong> 选项卡上，<strong>Analyze Model</strong> 会读取 GGUF 或 safetensors 文件的元数据、权重类型和张量名称。在命令行上（<code>koboldcpp</code> 代表你的 KoboldCpp 文件；参见<a href="settings-command-line.html">命令行</a>）：</p>
+<pre data-title="终端"><code>koboldcpp --analyze mymodel.gguf</code></pre>
+
+<h2 id="other-formats">其他格式</h2>
+<p>KoboldCpp 不能直接加载 safetensors 或 PyTorch <code>.bin</code> 格式的文本模型。对大多数模型来说，已经有人发布过 GGUF 文件；参见<a href="models-where-to-get-models.html">从哪里获取模型</a>。</p>
+<p>要自己转换模型：</p>
+<ol class="sl-steps">
+  <li>下载<a href="https://kcpptools.concedo.workers.dev/" rel="noreferrer noopener">转换与量化工具</a>。</li>
+  <li>对模型运行 <code>convert_hf_to_gguf.py</code>，得到 GGUF 文件。它需要 Python 3，以及 KoboldCpp 的 <code>requirements.txt</code> 中的软件包，包括 PyTorch 和 <code>transformers</code>。</li>
+  <li>对该文件运行 <code>quantize_gguf.exe</code>，生成更小的量化版本。工具包中只有 Windows 的 exe；在 Linux 和 macOS 上，请从 <a href="install-from-source.html">KoboldCpp 源码</a>用 <code>make quantize_gguf</code> 构建 <code>quantize_gguf</code>。</li>
+</ol>
+<p>例如，要把下载到 <code>mymodel</code> 文件夹中的模型做成 <code>Q4_K_M</code> 量化版本：</p>
+<pre data-title="终端"><code>python convert_hf_to_gguf.py mymodel --outfile mymodel-16bit.gguf
+quantize_gguf.exe mymodel-16bit.gguf mymodel-Q4_K_M.gguf Q4_K_M</code></pre>
+<ul>
+  <li><code>convert_hf_to_gguf.py &lt;model folder&gt;</code> 默认写出 16 位 GGUF。<code>--outtype</code> 可选择其他类型：<code>f32</code>、<code>f16</code>、<code>bf16</code> 或 <code>q8_0</code>。对于视觉模型，再用 <code>--mmproj</code> 运行一次即可写出投影器文件；这仅对部分模型有效。</li>
+  <li><code>quantize_gguf &lt;input&gt; &lt;output&gt; &lt;type&gt;</code> 把量化类型放在最后。不带参数运行可列出所有类型。</li>
+</ul>
+
+<h2 id="advanced-bits-per-weight">进阶：每权重比特数</h2>
+<p>这些是张量类型，不是文件量化版本。每种类型都以固定大小的块存储权重，因此其每权重比特数是精确的。像 <code>Q4_K_M</code> 这样的文件量化版本会把基础类型（<code>Q4_K</code>）与部分张量所用的更大类型混合，所以文件的平均值会略高一些。</p>
+<table>
+  <thead><tr><th>类型</th><th>每权重比特数</th></tr></thead>
+  <tbody>
+    <tr><td><code>IQ1_S</code></td><td>1.5625</td></tr>
+    <tr><td><code>IQ1_M</code></td><td>1.75</td></tr>
+    <tr><td><code>IQ2_XXS</code></td><td>2.0625</td></tr>
+    <tr><td><code>IQ2_XS</code></td><td>2.3125</td></tr>
+    <tr><td><code>IQ2_S</code></td><td>2.5625</td></tr>
+    <tr><td><code>Q2_K</code></td><td>2.625</td></tr>
+    <tr><td><code>IQ3_XXS</code></td><td>3.0625</td></tr>
+    <tr><td><code>Q3_K</code></td><td>3.4375</td></tr>
+    <tr><td><code>IQ3_S</code></td><td>3.4375</td></tr>
+    <tr><td><code>IQ4_XS</code></td><td>4.25</td></tr>
+    <tr><td><code>Q4_0</code></td><td>4.5</td></tr>
+    <tr><td><code>Q4_K</code></td><td>4.5</td></tr>
+    <tr><td><code>IQ4_NL</code></td><td>4.5</td></tr>
+    <tr><td><code>Q4_1</code></td><td>5.0</td></tr>
+    <tr><td><code>Q5_0</code></td><td>5.5</td></tr>
+    <tr><td><code>Q5_K</code></td><td>5.5</td></tr>
+    <tr><td><code>Q5_1</code></td><td>6.0</td></tr>
+    <tr><td><code>Q6_K</code></td><td>6.5625</td></tr>
+    <tr><td><code>Q8_0</code></td><td>8.5</td></tr>
+    <tr><td><code>F16</code>, <code>BF16</code></td><td>16</td></tr>
+  </tbody>
+</table>
+
+<h2 id="advanced-legacy-ggml-models">进阶：旧式 GGML 模型</h2>
+<p>KoboldCpp 仍可加载 GGUF 之前较旧的 GGML 格式，通常是 <code>.bin</code> 文件。支持的有旧 llama 系列文件（GGML、GGMF、GGJT），以及旧的 GPT-J、GPT-2、RWKV、GPT-NeoX 和 MPT 文件。</p>
+<ul>
+  <li>加载这类文件时，KoboldCpp 会显示警告。</li>
+  <li>某些较新的功能可能不可用。如果可以，请重新转换或重新下载为 GGUF 格式的模型。</li>
+  <li>这些格式的 GPU 卸载只内置于 CUDA 和 ROCm 库中。使用 Vulkan 时，它们只在 CPU 上运行。</li>
+  <li>对于非 llama 的旧格式，批大小上限为 256。</li>
+</ul>
+
+<h2 id="related">相关内容</h2>
+<ul>
+  <li><a href="models-where-to-get-models.html">从哪里获取模型</a></li>
+  <li><a href="models-memory.html">模型需要多少内存</a></li>
+  <li><a href="https://koboldcpp.net/getting-started/model/" rel="noreferrer noopener">选择模型</a></li>
+</ul>
+
+    <footer class="doc-meta">
+      <p>原文：<a href="https://koboldcpp.net/docs/models/gguf-and-quantization/" rel="noreferrer noopener">koboldcpp.net/docs/models/gguf-and-quantization</a> · 译文更新于 2026-12-08</p>
+    </footer>
+
+    <div class="page-nav" id="pt-page-nav"></div>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+<script src="../assets/doc.js"></script>
+</body>
+</html>

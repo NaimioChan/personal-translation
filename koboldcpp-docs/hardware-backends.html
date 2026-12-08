@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="anthropic" data-font="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU 后端 - KoboldCpp 文档</title>
+<meta name="description" content="KoboldCpp 官方 wiki《GPU 后端》的中文译本。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23FAF9F5'/%3E%3Crect x='2.75' y='1.75' width='10.5' height='12.5' fill='none' stroke='%23D97757' stroke-width='1.5'/%3E%3Cpath d='M5.25 5.25h5.5M5.25 8h5.5M5.25 10.75h3' stroke='%23D97757' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/settings.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html">非茗的翻译文档库</a>
+  <span class="topbar-spacer"></span>
+  <button class="btn toc-btn" type="button" aria-expanded="false" aria-controls="pt-sidebar">目录</button>
+  <span id="settings-slot"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="pt-sidebar"></aside>
+
+  <main class="article">
+<h1>GPU 后端</h1>
+<p>后端决定模型在哪里运行：在 NVIDIA、AMD、Intel 或 Apple GPU 上，还是仅用处理器。你可以在 <strong>Quick Launch</strong> 选项卡上用 <strong>Backend:</strong> 选择，也可以使用选项。如果你不做选择，KoboldCpp 会替你选一个。</p>
+<table>
+  <thead><tr><th>后端</th><th>启动器</th><th>选项</th><th>适用</th></tr></thead>
+  <tbody>
+    <tr><td>CUDA</td><td><strong>Use CUDA</strong></td><td><code>--usecuda</code></td><td>NVIDIA 显卡</td></tr>
+    <tr><td>Vulkan</td><td><strong>Use Vulkan</strong></td><td><code>--usevulkan</code></td><td>任何支持 Vulkan 的显卡：NVIDIA、AMD、Intel</td></tr>
+    <tr><td>ROCm (hipBLAS)</td><td><strong>Use hipBLAS (ROCm)</strong></td><td><code>--usecuda</code></td><td>AMD 显卡，仅限 Linux 的 ROCm 构建</td></tr>
+    <tr><td>Metal</td><td>自动</td><td>无</td><td>Apple Silicon Mac</td></tr>
+    <tr><td>CPU</td><td><strong>Use CPU</strong></td><td><code>--usecpu</code></td><td>没有显卡，或不想使用显卡</td></tr>
+  </tbody>
+</table>
+<p>启动器的提示框总结道：“CUDA runs on Nvidia GPUs, and is much faster. Vulkan works on all GPUs but is somewhat slower.”</p>
+<p>在 RTX 3090 上，使用 Qwen3-VL-8B 和约 1,000 个 token 的提示词时，CUDA 处理提示词的速度约为 Vulkan 的 16 倍（6603 对 414 token/秒）。生成速度则接近得多：82.0 对 71.5 token/秒。</p>
+<p>旧处理器专用版本（<strong>Use CPU (Old CPU)</strong>、<strong>Use Vulkan (Old CPU)</strong>、<strong>Use Vulkan (Older CPU)</strong>、<strong>Failsafe Mode (Older CPU)</strong>）见<a href="hardware-old-and-cpu-only.html">旧电脑与纯 CPU</a>。</p>
+
+<h2 id="which-file-has-which-backend">哪个文件包含哪些后端</h2>
+<p>启动器只列出你的文件所包含的后端。</p>
+<table>
+  <thead><tr><th>文件</th><th>CUDA</th><th>Vulkan</th><th>ROCm</th><th>Metal</th><th>CPU</th></tr></thead>
+  <tbody>
+    <tr><td><code>koboldcpp.exe</code>, <code>koboldcpp-linux-x64</code></td><td>CUDA 12</td><td>有</td><td></td><td></td><td>有</td></tr>
+    <tr><td><code>koboldcpp-nocuda.exe</code>, <code>koboldcpp-linux-x64-nocuda</code></td><td></td><td>有</td><td></td><td></td><td>有</td></tr>
+    <tr><td><code>koboldcpp-oldpc.exe</code>, <code>koboldcpp-linux-x64-oldpc</code></td><td>CUDA 11</td><td>有</td><td></td><td></td><td>有</td></tr>
+    <tr><td><code>koboldcpp-linux-x64-rocm</code>（rocm-rolling）</td><td></td><td>有</td><td>有</td><td></td><td>有</td></tr>
+    <tr><td><code>koboldcpp-mac-arm64</code></td><td></td><td></td><td></td><td>有</td><td>有</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>NVIDIA：</strong>使用主文件，选择 <strong>Use CUDA</strong>。</li>
+  <li><strong>AMD：</strong>先在 nocuda 文件中选择 <strong>Use Vulkan</strong>。Linux 的 ROCm 构建非常实验性。</li>
+  <li><strong>Intel：</strong>在 nocuda 文件中选择 <strong>Use Vulkan</strong>。</li>
+</ul>
+<p>所有文件及其 CPU 要求见<a href="install-releases.html">发布文件与系统要求</a>。</p>
+
+<h2 id="automatic-selection">自动选择</h2>
+<p>如果你没有设置后端，KoboldCpp 会在启动时选择一个并打印出来：</p>
+<pre><code>Auto Selected CUDA Backend (flag=0)</code></pre>
+<p>它按以下顺序检查：</p>
+<ol>
+  <li><strong>CUDA 或 ROCm</strong>，前提是以下条件全部成立：<ul>
+    <li>文件包含 CUDA 或 hipBLAS；</li>
+    <li><code>nvidia-smi</code>（AMD 则为 <code>rocminfo</code>）找到了 GPU；</li>
+    <li>检测到的显存超过 3.5 GB（3,500,000,000 字节）；</li>
+    <li>处理器支持 AVX2（oldpc 构建中支持 AVX 即可）。</li>
+  </ul></li>
+  <li><strong>Vulkan</strong>，前提是 <code>vulkaninfo</code> 报告的是<strong>独立</strong>显卡，且文件包含 Vulkan。</li>
+  <li>否则使用 <strong>CPU</strong>（“Auto Selected Default Backend”）。</li>
+</ol>
+<p>由此带来的影响：</p>
+<ul>
+  <li><strong>只有独立显卡才会被自动选中 Vulkan。</strong>要使用集成 GPU，请自行选择 <strong>Use Vulkan</strong>。</li>
+  <li><strong>显存不超过 3.5 GB 的 NVIDIA 显卡</strong>不会被自动选中 CUDA；KoboldCpp 会转而使用 Vulkan 或 CPU。如果你希望使用 CUDA，请自行选择 <strong>Use CUDA</strong>。</li>
+  <li><strong>Linux 上的 AMD：</strong>安装了 <code>vulkaninfo</code> 而没有 <code>rocminfo</code> 时，nocuda 文件会选择 Vulkan。没有 <code>vulkaninfo</code> 时，它找不到显卡，会使用 CPU（两种情况均用 Radeon RX 7600 XT 验证）。</li>
+  <li>如果 <code>nvidia-smi</code>、<code>rocminfo</code> 和 <code>vulkaninfo</code> 全部缺失或失败，KoboldCpp 会打印“Unable to detect VRAM.”并使用 CPU。请安装显卡驱动自带的工具，或自行选择后端。</li>
+  <li>如果处理器缺少 AVX2 或 AVX，KoboldCpp 会切换到相应的旧 CPU 模式。参见<a href="hardware-old-and-cpu-only.html">旧电脑与纯 CPU</a>。</li>
+  <li>当你把 <strong>GPU Layers:</strong> 设为 <code>0</code>（<code>--gpulayers 0</code>）时，会跳过自动选择。此时即使有 GPU，KoboldCpp 也会在 CPU 上运行。</li>
+  <li>在 macOS 上，Metal 无需此检查即被使用。</li>
+</ul>
+<p>只要你自己没有改动 <strong>Backend:</strong>，启动器在打开时也会做出同样的选择。模板（<code>.kcppt</code>）也允许 KoboldCpp 自行选择，除非你传入 <code>--usecuda</code> 或 <code>--usevulkan</code>。</p>
+
+<h2 id="choosing-a-gpu">选择 GPU</h2>
+<p>后端旁边的 <strong>GPU ID:</strong> 用于选择一块 GPU 或 <strong>All</strong>。所选 GPU 的名称以黄色显示。ID 从 0 开始。在命令行上，在后端选项后加上 ID（<code>koboldcpp</code> 代表你的 KoboldCpp 文件；参见<a href="settings-command-line.html">命令行</a>）：</p>
+<pre data-title="终端"><code>koboldcpp --usecuda 0 --model mymodel.gguf
+koboldcpp --usevulkan 1 --model mymodel.gguf</code></pre>
+<p>不带数字时会使用所有 GPU。多 GPU 的情况参见<a href="hardware-multi-gpu.html">多 GPU</a>。</p>
+
+<h2 id="cuda">CUDA</h2>
+<ul>
+  <li><code>--usecuda</code> 接受 0 到 3 的 GPU ID。</li>
+  <li><strong>Use MMQ</strong>（默认开启）使用专用内核处理提示词，而不是 cuBLAS。用 <code>--nommq</code> 关闭。它只影响 CUDA 和 ROCm。</li>
+  <li>在新显卡上首次启动可能需要几分钟：“Initializing CUDA/HIP, please wait, the following step may take a few minutes (only for first launch)”。之后的启动会更快。</li>
+  <li>oldpc 构建使用 CUDA 11，适用于较旧的 NVIDIA 显卡。参见<a href="install-releases.html#advanced-cuda-versions-and-nvidia-cards">发布文件：CUDA 版本</a>。</li>
+</ul>
+
+<h2 id="vulkan">Vulkan</h2>
+<ul>
+  <li><code>--usevulkan</code> 接受一个或多个设备 ID，例如 <code>--usevulkan 0 1</code>。不带 ID 时使用所有设备。</li>
+  <li>如果设置了环境变量 <code>GGML_VK_VISIBLE_DEVICES</code>，它的优先级高于传给 <code>--usevulkan</code> 的 ID。</li>
+</ul>
+
+<h2 id="rocm">ROCm</h2>
+<p>面向 Linux 上 AMD 显卡的官方 ROCm 构建发布在 <a href="https://github.com/LostRuins/koboldcpp/releases/tag/rocm-rolling" rel="noreferrer noopener">rocm-rolling</a> 标签下。参见<a href="install-releases.html#advanced-rocm-build-for-amd-on-linux">发布文件：ROCm 构建</a>。在该构建中，<strong>Use hipBLAS (ROCm)</strong> 和 <code>--usecuda</code> 用于选择 ROCm。只有当 <code>rocminfo</code> 找到显卡时 KoboldCpp 才会自行选择 ROCm，因此如果未安装 ROCm，请自行选择。</p>
+<p>如果在 Linux 上使用 Vulkan 生成缓慢，可尝试 ROCm 构建。在 Radeon RX 7600 XT 上，使用约 1,000 个 token 的提示词时，它的生成速度超过 Vulkan 的三倍（Qwen3-VL-8B：36.7 对 10.3 token/秒）。</p>
+<p>Windows 没有官方 ROCm 构建。在 Windows 上请使用 Vulkan。</p>
+
+<h2 id="metal">Metal</h2>
+<p>Mac 构建会自动使用 Metal。参见<a href="hardware-apple-silicon.html">Apple Silicon</a>。</p>
+
+<h2 id="advanced-removed-backends">进阶：已移除的后端</h2>
+<ul>
+  <li><strong>CLBlast</strong> 已被移除，改用 Vulkan。请使用 <strong>Use Vulkan</strong>。</li>
+  <li><strong>OpenBLAS</strong> 已被移除。CPU 后端不再需要它。</li>
+  <li><code>--noblas</code> 仍然有效，含义与 <code>--usecpu</code> 相同。</li>
+</ul>
+
+<h2 id="advanced-selecting-devices-by-name">进阶：按名称选择设备</h2>
+<p><code>--device</code>（<strong>Hardware</strong> 选项卡上的 <strong>Device Override</strong>）接受逗号分隔的 llama.cpp 设备名称列表，例如 <code>Vulkan0,Vulkan1</code>，并覆盖文本模型、TTS 和嵌入的常规设备选择。CPU 名称和未知名称会被拒绝，此时整个覆盖设置会被忽略。加载日志会显示设备名称，例如前两块 CUDA GPU 显示为 <code>CUDA0</code> 和 <code>CUDA1</code>，第一块 Vulkan GPU 显示为 <code>Vulkan0</code>，ROCm 构建中的第一块 GPU 显示为 <code>ROCm0</code>。日志中名为 <code>CUDA_Host</code> 的缓冲区位于系统内存中。</p>
+
+<h2 id="related">相关内容</h2>
+<ul>
+  <li><a href="hardware-gpu-layers.html">GPU 层数</a></li>
+  <li><a href="hardware-multi-gpu.html">多 GPU</a></li>
+  <li><a href="https://koboldcpp.net/download/" rel="noreferrer noopener">下载 KoboldCpp</a></li>
+</ul>
+
+    <footer class="doc-meta">
+      <p>原文：<a href="https://koboldcpp.net/docs/hardware/backends/" rel="noreferrer noopener">koboldcpp.net/docs/hardware/backends</a> · 译文更新于 2026-12-08</p>
+    </footer>
+
+    <div class="page-nav" id="pt-page-nav"></div>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+<script src="../assets/doc.js"></script>
+</body>
+</html>

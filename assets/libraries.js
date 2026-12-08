@@ -104,5 +104,9 @@ window.PT_LIBRARIES = [
   { dir: 'omp-docs', title: 'Oh My Pi 官方文档',
     desc: 'Oh My Pi 官方文档的中文译本。',
     source: 'https://omp.sh/docs',
-    updated: '2026-11-24', pages: 56 }
+    updated: '2026-11-24', pages: 56 },
+  { dir: 'koboldcpp-docs', title: 'KoboldCpp Wiki',
+    desc: 'KoboldCpp 官方 wiki 的中文译本。',
+    source: 'https://koboldcpp.net/docs/',
+    updated: '2026-12-08', pages: 53 }
 ];

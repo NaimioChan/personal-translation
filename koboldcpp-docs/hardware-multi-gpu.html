@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="anthropic" data-font="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多 GPU - KoboldCpp 文档</title>
+<meta name="description" content="KoboldCpp 官方 wiki《多 GPU》的中文译本。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23FAF9F5'/%3E%3Crect x='2.75' y='1.75' width='10.5' height='12.5' fill='none' stroke='%23D97757' stroke-width='1.5'/%3E%3Cpath d='M5.25 5.25h5.5M5.25 8h5.5M5.25 10.75h3' stroke='%23D97757' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/settings.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html">非茗的翻译文档库</a>
+  <span class="topbar-spacer"></span>
+  <button class="btn toc-btn" type="button" aria-expanded="false" aria-controls="pt-sidebar">目录</button>
+  <span id="settings-slot"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="pt-sidebar"></aside>
+
+  <main class="article">
+<h1>多 GPU</h1>
+<p>KoboldCpp 可以把一个模型分摊到多张显卡上。CUDA 和 Vulkan 都支持这种做法。</p>
+
+<h2 id="use-all-gpus">使用全部 GPU</h2>
+<p>在启动器中把 <strong>GPU ID:</strong> 设为 <strong>All</strong>：默认情况下启动器只选一张卡（CUDA 下是第一张，<code>0</code>）。在命令行上，传入后端选项时不带编号（<code>koboldcpp</code> 指你的 KoboldCpp 文件；参见<a href="settings-command-line.html">命令行</a>）：</p>
+<pre data-title="终端"><code>koboldcpp --usecuda --model mymodel.gguf
+koboldcpp --usevulkan --model mymodel.gguf</code></pre>
+<p>把 <strong>GPU Layers:</strong> 留在 <code>-1</code>。这样 autofit 会自行把模型分配到各 GPU 上。控制台里的 “Autofit Result” 一行显示 <code>-ngl</code> 之后的 GPU 层数（<code>-1</code> 表示全部），如果 autofit 改动了分配比例，还会显示 <code>-ts</code> 之后的分配比例。参见 <a href="hardware-gpu-layers.html">GPU 层数</a>。</p>
+<p>Qwen3-32B Q4_K_M，默认上下文，提示词约 1,000 token：</p>
+<table>
+  <thead><tr><th>GPU 数量</th><th>Autofit Result</th><th>占用显存</th><th>生成（token/s）</th></tr></thead>
+  <tbody>
+    <tr><td>一张 RTX 3090</td><td><code>-c 16512 -ngl 64</code>（65 层中的 64 层）</td><td>22842 MiB</td><td>18.9</td></tr>
+    <tr><td>两张 RTX 3090</td><td><code>-c 16512 -ngl -1</code></td><td>11828 + 11888 MiB</td><td>33.5</td></tr>
+  </tbody>
+</table>
+
+<h2 id="use-some-of-the-gpus">只使用部分 GPU</h2>
+<table>
+  <thead><tr><th>目标</th><th>选项</th></tr></thead>
+  <tbody>
+    <tr><td>只用一张 CUDA GPU</td><td><code>--usecuda 1</code></td></tr>
+    <tr><td>使用部分 Vulkan GPU</td><td><code>--usevulkan 0 2</code></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><code>--usecuda</code> 接受 0 到 3 之间的一个编号。不设置 <strong>Tensor Split:</strong> 时，KoboldCpp 会把其他所有 GPU 从 CUDA 中隐藏，选中的 GPU 就成了唯一一张。加载日志随后会称它为 <code>CUDA0</code>。</li>
+  <li><code>--usevulkan</code> 接受多个编号。</li>
+  <li>启动器的 <strong>GPU ID:</strong> 用于选择一张 GPU 或 <strong>All</strong>。</li>
+  <li>CUDA GPU 按 PCI 总线顺序编号。在一台装有两张 RTX 3090 的 PC 上，这个顺序与 <code>nvidia-smi</code> 显示的顺序相同。</li>
+</ul>
+
+<h2 id="tensor-split">Tensor 拆分</h2>
+<p><strong>Hardware</strong> 选项卡上的 <strong>Tensor Split:</strong>（<code>--tensor_split</code>、<code>-ts</code>）设定每张 GPU 分到模型的多少比例，按 GPU 顺序以比例表示。</p>
+<pre data-title="终端"><code>koboldcpp --usecuda --tensor_split 3 2 --gpulayers 99 --model mymodel.gguf</code></pre>
+<p><code>3 2</code> 表示 GPU 0 分到 60%，GPU 1 分到 40%。在启动器中，用逗号或空格分隔各个数值。</p>
+<ul>
+  <li>设置了 tensor 拆分后，autofit 不会自行开启。请自行设置 <strong>GPU Layers:</strong>。</li>
+  <li><strong>Force AutoFit</strong> 会忽略 tensor 拆分。</li>
+  <li>设置了 tensor 拆分后，<code>--usecuda N</code> 不会隐藏其他 GPU；它们全部都会继续使用。</li>
+</ul>
+
+<h2 id="main-gpu">主 GPU</h2>
+<p><strong>Hardware</strong> 选项卡上的 <strong>Main GPU:</strong>（<code>--maingpu</code>、<code>-mg</code>）设定哪张 GPU 是主 GPU（<code>-1</code> 表示默认）。在当前版本中它对 GGUF 模型没有效果。请用 <strong>Tensor Split:</strong> 控制每张 GPU 分到的比例。</p>
+
+<h2 id="split-mode">拆分模式</h2>
+<p><strong>Hardware</strong> 选项卡上的 <strong>SplitMode:</strong>（<code>--splitmode</code>）设定模型如何划分。</p>
+<table>
+  <thead><tr><th>模式</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><code>layer</code>（默认）</td><td>每张 GPU 分到完整的层。</td></tr>
+    <tr><td><code>tensor</code></td><td>张量被拆分到各 GPU 上。实验性功能。</td></tr>
+    <tr><td><code>row</code></td><td>已移除。KoboldCpp 会输出 “split mode row was removed! Using tensor split instead!” 并使用 <code>tensor</code>。</td></tr>
+  </tbody>
+</table>
+<p>旧的 <code>--usecuda rowsplit</code> 最终也会变成 <code>tensor</code>。</p>
+<p>Qwen3-32B Q4_K_M 运行在两张 RTX 3090 上，提示词约 1,000 token：</p>
+<table>
+  <thead><tr><th>拆分模式</th><th>占用显存</th><th>提示词处理（token/s）</th><th>生成（token/s）</th></tr></thead>
+  <tbody>
+    <tr><td><code>layer</code></td><td>11828 + 11888 MiB</td><td>1694</td><td>33.5</td></tr>
+    <tr><td><code>tensor</code></td><td>11944 + 11944 MiB</td><td>1313</td><td>39.4</td></tr>
+    <tr><td><code>row</code>（按 <code>tensor</code> 运行）</td><td>11944 + 11944 MiB</td><td>879</td><td>40.0</td></tr>
+  </tbody>
+</table>
+<p><code>tensor</code> 生成更快，但处理提示词更慢。使用 <code>tensor</code> 时，加载日志会把两张卡显示为一个设备：<code>using device Meta() (Meta()) (unknown id) - 47746 MiB free</code>。</p>
+
+<h2 id="advanced-pipeline-parallelism">进阶：流水线并行</h2>
+<p>有多张 GPU 时，只要物理批大小小于批大小，KoboldCpp 就会自动开启流水线并行：<strong>Physical Batch Size:</strong>（<code>--ubatchsize</code>）小于 <strong>Batch Size:</strong>（<code>--batchsize</code>，默认 512）。默认两者相等，因此它是关闭的。它还需要所有层都在 GPU 上、使用 <code>layer</code> 拆分模式、KV 缓存在 GPU 上（不加 <code>--lowvram</code>），并且没有张量覆盖。</p>
+<pre data-title="终端"><code>koboldcpp --usecuda --batchsize 512 --ubatchsize 256 --model mymodel.gguf</code></pre>
+<p>旧的 <code>--pipelineparallel</code> 和 <code>--nopipelineparallel</code> 选项没有效果。</p>
+<p>Qwen3-32B Q4_K_M 运行在两张 RTX 3090 上时，<code>--batchsize 512 --ubatchsize 256</code> 每秒处理 1833 个提示词 token 而非 1694 个，每秒生成 33.7 个 token 而非 33.5 个（单次运行）。</p>
+
+<h2 id="advanced-gpus-on-other-computers">进阶：其他电脑上的 GPU</h2>
+<p>要通过网络使用其他电脑上的 GPU，请参见 <a href="hardware-rpc.html">RPC</a>。</p>
+
+<h2 id="related">相关</h2>
+<ul>
+  <li><a href="hardware-backends.html">GPU 后端</a></li>
+  <li><a href="hardware-gpu-layers.html">GPU 层数</a></li>
+  <li><a href="hardware-saving-vram.html">节省显存</a></li>
+</ul>
+
+    <footer class="doc-meta">
+      <p>原文：<a href="https://koboldcpp.net/docs/hardware/multi-gpu/" rel="noreferrer noopener">koboldcpp.net/docs/hardware/multi-gpu</a> · 译文更新于 2026-12-08</p>
+    </footer>
+
+    <div class="page-nav" id="pt-page-nav"></div>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+<script src="../assets/doc.js"></script>
+</body>
+</html>

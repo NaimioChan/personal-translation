@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="anthropic" data-font="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>音乐生成 - KoboldCpp 文档</title>
+<meta name="description" content="KoboldCpp 官方 wiki《音乐生成》的中文译本。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23FAF9F5'/%3E%3Crect x='2.75' y='1.75' width='10.5' height='12.5' fill='none' stroke='%23D97757' stroke-width='1.5'/%3E%3Cpath d='M5.25 5.25h5.5M5.25 8h5.5M5.25 10.75h3' stroke='%23D97757' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/settings.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html">非茗的翻译文档库</a>
+  <span class="topbar-spacer"></span>
+  <button class="btn toc-btn" type="button" aria-expanded="false" aria-controls="pt-sidebar">目录</button>
+  <span id="settings-slot"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="pt-sidebar"></aside>
+
+  <main class="article">
+<h1>音乐生成</h1>
+<p>KoboldCpp 使用 ACE-Step 1.5 和 ACE-Step XL 生成音乐。你描述一首歌，它生成音频。</p>
+
+<h2 id="quick-start">快速开始</h2>
+
+<p>音乐需要三个模型文件，外加一个可选的第四个。模板会为你下载它们。</p>
+
+<ol class="sl-steps">
+<li>在启动器中点击 <strong>Get Help</strong>。</li>
+<li>选择 <strong>Newbie Templates</strong>，选中 <code>LowSpec-MusicGen</code>，然后点击 <strong>Load Template</strong>。</li>
+<li>点击 <strong>Launch</strong>。KoboldCpp 会下载文件。</li>
+<li>打开 <code>http://localhost:5001/musicui</code>。</li>
+</ol>
+
+<h2 id="the-model-files">模型文件</h2>
+
+<p>从 <a href="https://huggingface.co/koboldcpp/music" rel="noreferrer noopener">huggingface.co/koboldcpp/music</a> 下载文件，并在 <strong>Audio</strong> 标签页加载：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>文件</th>
+      <th>启动器字段</th>
+      <th>选项</th>
+      <th>必需</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>音乐 LLM，例如 <code>acestep-5Hz-lm</code></td>
+      <td><strong>MusicLLM:</strong></td>
+      <td><code>--musicllm</code></td>
+      <td>否。没有它时，在 MusicUI 中选择 <strong>Main LLM</strong> 作为 <strong>Lyrics Planner</strong>，用已加载的文本模型来规划歌曲。<code>/api/extra/music/prepare</code> 需要它。</td>
+    </tr>
+    <tr>
+      <td>嵌入模型，例如 <code>Qwen3-Embedding-0.6B</code></td>
+      <td><strong>MusicEmbeds:</strong></td>
+      <td><code>--musicembeddings</code></td>
+      <td>是</td>
+    </tr>
+    <tr>
+      <td>扩散模型（DiT），例如 <code>acestep-v15-turbo</code></td>
+      <td><strong>MusicDiffuser:</strong></td>
+      <td><code>--musicdiffusion</code></td>
+      <td>是</td>
+    </tr>
+    <tr>
+      <td>VAE</td>
+      <td><strong>MusicVAE:</strong></td>
+      <td><code>--musicvae</code></td>
+      <td>是</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>没有嵌入模型和 VAE 时，扩散模型无法加载。KoboldCpp 会以 &quot;Invalid config: Music Diffusion requires Music embedding and Music VAE models!&quot; 停止。</p>
+
+<p>在命令行中：</p>
+
+<pre data-title="终端"><code>koboldcpp --musicllm music-lm.gguf --musicembeddings music-embed.gguf --musicdiffusion music-dit.gguf --musicvae music-vae.gguf</code></pre>
+
+<h2 id="using-it">使用方式</h2>
+
+<ul>
+<li><strong>MusicUI</strong>（<code>/musicui</code>）是用于音乐和语音的内置界面。它支持上传参考音频和输出 MP3。它还有一个 TTS 标签页。</li>
+<li><strong>KoboldAI Lite：</strong><strong>Add File</strong> &gt; <strong>Launch MusicUI</strong>。</li>
+<li><strong>API：</strong>使用下面的端点。</li>
+</ul>
+
+<table>
+  <thead>
+    <tr>
+      <th>端点</th>
+      <th>返回</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>POST /api/extra/music/prepare</code></td>
+      <td>包含歌曲规划（元数据和歌词）的 JSON。添加 <code>&quot;gen_codes&quot;: true</code> 还可获得音频 codes。</td>
+    </tr>
+    <tr>
+      <td><code>POST /api/extra/music/generate</code></td>
+      <td>WAV 或 MP3 音频</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>该 API 分两步工作：</p>
+
+<ol class="sl-steps">
+<li>将 <code>caption</code>（歌曲描述）、<code>lyrics</code> 和 <code>duration</code>（以秒计）发送到 <code>/api/extra/music/prepare</code>。返回的规划包含改写后的 caption、歌词、<code>bpm</code>、<code>duration</code>、<code>keyscale</code>、<code>timesignature</code>、<code>vocal_language</code>、<code>seed</code> 以及更多生成设置。</li>
+<li>将该规划发送到 <code>/api/extra/music/generate</code>。它返回音频。</li>
+</ol>
+
+<p>设置 <code>--password</code> 后，两个端点都需要密码。</p>
+
+<h2 id="advanced-options">高级选项</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>启动器字段</th>
+      <th>选项</th>
+      <th>作用</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Music Low VRAM</strong></td>
+      <td><code>--musiclowvram</code></td>
+      <td>空闲时将音乐模型移出显存，需要时再换入。</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><code>LowSpec-MusicGen</code> 会开启 <strong>Music Low VRAM</strong>。在 RTX 3090 上使用该模板、生成一段 10 秒纯音乐的测量结果：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th><strong>Music Low VRAM</strong></th>
+      <th>峰值显存</th>
+      <th>规划 + 生成</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>开启（模板默认）</td>
+      <td>5644 MiB</td>
+      <td>6.1 s + 11.1 s</td>
+    </tr>
+    <tr>
+      <td>关闭</td>
+      <td>11330 MiB</td>
+      <td>0.8 s + 2.1 s</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>如果只设置 <strong>MusicLLM:</strong> 而没有其他音乐文件，KoboldCpp 会单独加载音乐 LLM。此时它只能规划歌曲：<code>/api/extra/music/prepare</code> 可用，但 <code>/api/extra/music/generate</code> 会返回空响应而不是音频。</p>
+
+<h2 id="related">相关</h2>
+
+<ul>
+<li><a href="features-text-to-speech.html">文本转语音</a></li>
+<li><a href="api-endpoints.html">API 端点</a></li>
+</ul>
+
+    <footer class="doc-meta">
+      <p>原文：<a href="https://koboldcpp.net/docs/features/music/" rel="noreferrer noopener">koboldcpp.net/docs/features/music</a> · 译文更新于 2026-12-08</p>
+    </footer>
+
+    <div class="page-nav" id="pt-page-nav"></div>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+<script src="../assets/doc.js"></script>
+</body>
+</html>
