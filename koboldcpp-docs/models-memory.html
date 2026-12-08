@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="anthropic" data-font="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型需要多少内存与显存 - KoboldCpp 文档</title>
+<meta name="description" content="KoboldCpp 官方 wiki《模型需要多少内存与显存》的中文译本。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23FAF9F5'/%3E%3Crect x='2.75' y='1.75' width='10.5' height='12.5' fill='none' stroke='%23D97757' stroke-width='1.5'/%3E%3Cpath d='M5.25 5.25h5.5M5.25 8h5.5M5.25 10.75h3' stroke='%23D97757' stroke-width='1.2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/theme.css">
+<script src="../assets/settings.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html">非茗的翻译文档库</a>
+  <span class="topbar-spacer"></span>
+  <button class="btn toc-btn" type="button" aria-expanded="false" aria-controls="pt-sidebar">目录</button>
+  <span id="settings-slot"></span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="pt-sidebar"></aside>
+
+  <main class="article">
+<h1>模型需要多少内存与显存</h1>
+<p>模型需要内存来存放三类内容：</p>
+<ol>
+  <li><strong>权重：</strong>大致相当于 <code>.gguf</code> 文件的大小。</li>
+  <li><strong>上下文：</strong>即 KV 缓存，用来保存模型记住的文本。它随上下文大小增长（默认为 16384 个 token）。</li>
+  <li><strong>余量：</strong>工作缓冲区，以及你同时加载的其他模型（图像生成、语音、视觉投影器）。</li>
+</ol>
+<p>KoboldCpp 自身的估算也是同样的思路：从文件大小开始，加上上下文，再留出余量。并不存在“7B 模型需要 X GB”的固定表格；具体数字取决于模型、量化版本和上下文。</p>
+<p>例如，在 KoboldCpp 1.122.1 上测得：Qwen3-VL-8B Q4_K_S（4.80 GB 的文件）在默认上下文下，所有层都放在 16 GB 的 Radeon RX 7600 XT 上：</p>
+<table>
+  <thead><tr><th>部分</th><th>内存</th></tr></thead>
+  <tbody>
+    <tr><td>权重</td><td>4240 MiB 显存，外加 334 MiB 内存</td></tr>
+    <tr><td>KV 缓存</td><td>2340 MiB 显存</td></tr>
+    <tr><td>计算缓冲区</td><td>337 MiB 显存</td></tr>
+  </tbody>
+</table>
+<p>在配备 CUDA 的 RTX 3090 上，权重和 KV 缓存占用的显存相同，计算缓冲区占用 305 MiB。</p>
+
+<h2 id="gpu-memory-and-system-memory">显存与系统内存</h2>
+<ul>
+  <li>在显卡上运行的部分使用显卡的内存（<strong>显存</strong>），其余部分留在系统内存（<strong>内存</strong>）中。</li>
+  <li>如果所有内容都能装进显存，模型运行得最快。</li>
+  <li>如果装不下，KoboldCpp 会把尽可能多的层放到 GPU 上，其余层从内存运行，速度会较慢。当 <strong>GPU Layers:</strong> 保持默认值 <code>-1</code> 时，它会自动这样做。参见<a href="hardware-gpu-layers.html">GPU 层数</a>。在 macOS 上，<code>-1</code> 会不经此检查就把所有层放到 GPU 上；参见<a href="hardware-apple-silicon.html">Apple Silicon</a>。</li>
+</ul>
+<p>启动时，控制台会显示 KoboldCpp 检测到的结果：</p>
+<pre><code>Detected Available GPU Memory: &#x3C;N> MB
+Detected Available RAM: &#x3C;N> MB</code></pre>
+
+<h2 id="the-context">上下文</h2>
+<p>KV 缓存随上下文大小增长。在大多数模型上，它按比例增长：上下文翻倍，KV 缓存也翻倍。</p>
+<p>采用滑动窗口注意力（SWA）的模型，例如 Gemma 3 系列，占用的内存要少得多。SWA 默认开启，无论上下文多大，其 SWA 层的 KV 缓存都保持很小。在 Gemma 3 270M 于默认上下文下的一次测试中，KV 缓存的 SWA 部分在开启 SWA 时占用 16.88 MiB，关闭 SWA（<code>--noswa</code>）时占用 243.75 MiB。SWA 会关闭 <a href="settings-context-size.html#reusing-context-between-requests">ContextShift</a>，而 ContextShift 的作用是在上下文填满后避免重新处理聊天内容。</p>
+<p>模型加载时，控制台会打印真实的 KV 缓存大小：</p>
+<pre><code>llama_kv_cache: size = ... MiB (... cells, ... layers, ... seqs), K (f16): ... MiB, V (f16): ... MiB</code></pre>
+<p>日志中显示的上下文会比你设置的略大（例如设置为 16384 时显示 <code>n_ctx = 16640</code>）。KoboldCpp 会增加 128 个 token 的余量，llama.cpp 再向上取整到 256 的倍数。API 报告的仍是你设置的上下文。</p>
+
+<h2 id="if-it-does-not-fit">如果装不下</h2>
+<p>请按顺序尝试：</p>
+<ol>
+  <li><strong>降低上下文大小。</strong>参见<a href="settings-context-size.html">上下文大小</a>。</li>
+  <li><strong>使用同一模型更小的量化版本</strong>，例如用 <code>Q4_K_S</code> 代替 <code>Q5_K_M</code>。参见<a href="models-gguf-and-quantization.html">GGUF 与量化</a>。</li>
+  <li><strong>量化 KV 缓存</strong>，使用 <strong>Quantize KV Cache:</strong>（<code>--quantkv q8_0</code>）。参见<a href="hardware-saving-vram.html">节省显存</a>。</li>
+  <li><strong>关闭其他使用 GPU 的程序。</strong>如果它们使用超过 2.5 GiB 显存，KoboldCpp 会在启动时打印一条提示。</li>
+  <li><strong>同时加载更少的额外模型</strong>（图像生成、语音、TTS）。</li>
+  <li><strong>使用更小的模型。</strong></li>
+</ol>
+<p>对于 MoE 模型，把专家权重留在内存中通常能让大型模型装得下。参见<a href="hardware-saving-vram.html#moe-models">节省显存</a>。</p>
+<p>如果加载因内存不足错误而失败，参见<a href="troubleshooting-out-of-memory.html">内存不足</a>。</p>
+
+<h2 id="advanced-estimating-the-kv-cache">进阶：估算 KV 缓存</h2>
+<p>对于每一层，llama.cpp 存储一个 K 张量和一个 V 张量，每个上下文 token 对应一个条目：</p>
+<pre><code>KV bytes ≈ layers × context × (K width + V width) × bytes per element</code></pre>
+<ul>
+  <li><strong>K 宽度</strong>和<strong>V 宽度</strong>是 KV 头数（<code>head_count_kv</code>）乘以键或值的长度（<code>key_length</code>、<code>value_length</code>）。<strong>Extra</strong> 选项卡上的 <strong>Analyze Model</strong>（<code>--analyze</code>）会在模型的元数据中显示这些值，以及层数（<code>block_count</code>）。</li>
+  <li>这适用于全注意力层。SWA 层只保留大约一个 SWA 窗口外加一个批次的量。</li>
+</ul>
+<p>各 KV 缓存类型每元素占用的字节数：</p>
+<table>
+  <thead><tr><th><code>--quantkv</code></th><th>每元素字节数</th><th>与 <code>f16</code> 相比</th></tr></thead>
+  <tbody>
+    <tr><td><code>f16</code>（默认）</td><td>2</td><td>100%</td></tr>
+    <tr><td><code>bf16</code></td><td>2</td><td>100%</td></tr>
+    <tr><td><code>q8_0</code></td><td>1.0625</td><td>约 53%</td></tr>
+    <tr><td><code>q5_1</code></td><td>0.75</td><td>约 38%</td></tr>
+    <tr><td><code>q4_0</code></td><td>0.5625</td><td>约 28%</td></tr>
+  </tbody>
+</table>
+<p>不使用 flash attention 时，只有 K 部分会被量化（<code>bf16</code> 除外）。参见<a href="hardware-saving-vram.html#quantize-the-kv-cache">节省显存</a>。</p>
+
+<h2 id="advanced-the-margin-koboldcpp-keeps">进阶：KoboldCpp 保留的余量</h2>
+<ul>
+  <li><strong>Autofit</strong>（GPU 后端下的默认行为）在第一个 GPU 上预留 1024 MB 空闲显存，再加上其他已加载模型、视觉投影器和草稿模型占用的内存。其他 GPU 使用固定 1 GiB 的余量。</li>
+  <li><strong>回退估算</strong>在 autofit 失败时使用，至少保留 1.25 GiB 空闲显存，或 0.5 GiB 加上其他程序已使用的量，取两者中较大者。</li>
+</ul>
+<p>同时加载的其他模型（图像生成、Whisper、TTS、嵌入、音乐）在两种方式中都会作为额外显存计入。</p>
+
+<h2 id="related">相关内容</h2>
+<ul>
+  <li><a href="hardware-gpu-layers.html">GPU 层数</a></li>
+  <li><a href="hardware-saving-vram.html">节省显存</a></li>
+  <li><a href="settings-context-size.html">上下文大小</a></li>
+</ul>
+
+    <footer class="doc-meta">
+      <p>原文：<a href="https://koboldcpp.net/docs/models/memory/" rel="noreferrer noopener">koboldcpp.net/docs/models/memory</a> · 译文更新于 2026-12-08</p>
+    </footer>
+
+    <div class="page-nav" id="pt-page-nav"></div>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+<script src="../assets/doc.js"></script>
+</body>
+</html>
